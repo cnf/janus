@@ -1,0 +1,16 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "Tab5",
+            "displayName": "M5Stack Tab5 (ESP32-P4)",
+            "binaryDir": "build",
+            "cacheVariables": {
+                "IDF_TARGET": "esp32p4",
+                "BOARD": "tab5",
+                "SDKCONFIG": "sdkconfig",
+                "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;boards/tab5/sdkconfig.defaults"
+            }
+        }
+    ]
+}

@@ -1,0 +1,1 @@
+# Shared defaults for every board. Board specifics live in boards/<BOARD>/sdkconfig.defaults.
