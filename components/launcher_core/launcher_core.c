@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "esp_app_desc.h"
+#include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -38,17 +39,29 @@ int launcher_core_scan_guests(launcher_guest_t *out, int max)
         if (!p) {
             continue;
         }
+        launcher_guest_t *g = &out[count++];
+        memset(g, 0, sizeof(*g));
+        g->ota_slot = (uint8_t)slot;
+        g->slot_size = p->size;
+
         esp_app_desc_t desc;
         if (esp_ota_get_partition_description(p, &desc) != ESP_OK) {
             ESP_LOGI(TAG, "ota_%d @0x%" PRIx32 ": empty", slot, p->address);
             continue;
         }
-        launcher_guest_t *g = &out[count++];
-        g->ota_slot = (uint8_t)slot;
+        g->present = true;
         snprintf(g->label, sizeof(g->label), "%s", desc.project_name);
         snprintf(g->version, sizeof(g->version), "%s", desc.version);
-        ESP_LOGI(TAG, "ota_%d @0x%" PRIx32 ": '%s' %s (IDF %s)", slot, p->address, desc.project_name,
-                 desc.version, desc.idf_ver);
+        snprintf(g->idf_ver, sizeof(g->idf_ver), "%s", desc.idf_ver);
+
+        // Image length from the segment headers (no hash check; the bootloader verifies on boot).
+        esp_partition_pos_t pos = {.offset = p->address, .size = p->size};
+        esp_image_metadata_t meta;
+        if (esp_image_get_metadata(&pos, &meta) == ESP_OK) {
+            g->image_size = meta.image_len;
+        }
+        ESP_LOGI(TAG, "ota_%d @0x%" PRIx32 ": '%s' %s (IDF %s), %" PRIu32 " of %" PRIu32 " KB", slot,
+                 p->address, g->label, g->version, g->idf_ver, g->image_size / 1024, g->slot_size / 1024);
     }
     return count;
 }
@@ -57,6 +70,26 @@ static const esp_partition_t *policy_partition(void)
 {
     return esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
                                     (esp_partition_subtype_t)JANUS_POLICY_SUBTYPE, NULL);
+}
+
+static void policy_record(janus_policy_t *rec, uint8_t ota_slot)
+{
+    memset(rec, 0xFF, sizeof(*rec));
+    rec->magic = JANUS_POLICY_MAGIC;
+    rec->version = JANUS_POLICY_VERSION;
+    rec->ota_slot = ota_slot;
+    rec->crc = esp_rom_crc32_le(0, (const uint8_t *)rec, offsetof(janus_policy_t, crc));
+}
+
+int launcher_core_selected_slot(void)
+{
+    const esp_partition_t *p = policy_partition();
+    janus_policy_t have, want;
+    if (!p || esp_partition_read(p, 0, &have, sizeof(have)) != ESP_OK) {
+        return -1;
+    }
+    policy_record(&want, have.ota_slot); // same checks as the bootloader: magic, version, CRC
+    return memcmp(&have, &want, sizeof(want)) == 0 ? have.ota_slot : -1;
 }
 
 esp_err_t launcher_core_boot_guest(uint8_t ota_slot)
@@ -68,11 +101,7 @@ esp_err_t launcher_core_boot_guest(uint8_t ota_slot)
     }
 
     janus_policy_t want;
-    memset(&want, 0xFF, sizeof(want));
-    want.magic = JANUS_POLICY_MAGIC;
-    want.version = JANUS_POLICY_VERSION;
-    want.ota_slot = ota_slot;
-    want.crc = esp_rom_crc32_le(0, (const uint8_t *)&want, offsetof(janus_policy_t, crc));
+    policy_record(&want, ota_slot);
 
     janus_policy_t have;
     esp_err_t err = esp_partition_read(p, 0, &have, sizeof(have));
