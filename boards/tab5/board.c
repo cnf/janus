@@ -1,5 +1,11 @@
 #include "board.h"
 
+#include "bsp/m5stack_tab5.h"
+#include "esp_log.h"
+
+static const char *TAG = "board";
+static lv_display_t *s_disp;
+
 const char *board_name(void)
 {
     return "M5Stack Tab5";
@@ -7,6 +13,30 @@ const char *board_name(void)
 
 esp_err_t board_init(void)
 {
-    // Display + touch bring-up arrives with the menu UI (phase 3).
-    return ESP_OK;
+    s_disp = bsp_display_start(); // LVGL task + MIPI panel + touch; BSP default = SW rotation enabled
+    if (!s_disp) {
+        ESP_LOGE(TAG, "display start failed");
+        return ESP_FAIL;
+    }
+    // Panel is 720x1280 portrait; the launcher is landscape (same as the admin panel).
+    if (board_display_lock(0)) {
+        bsp_display_rotate(s_disp, LV_DISPLAY_ROTATION_90);
+        board_display_unlock();
+    }
+    return bsp_display_backlight_on();
+}
+
+lv_display_t *board_display(void)
+{
+    return s_disp;
+}
+
+bool board_display_lock(uint32_t timeout_ms)
+{
+    return bsp_display_lock(timeout_ms);
+}
+
+void board_display_unlock(void)
+{
+    bsp_display_unlock();
 }

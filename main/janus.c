@@ -6,6 +6,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "launcher_core.h"
+#include "ui.h"
 
 static const char *TAG = "janus";
 
@@ -13,6 +14,7 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "Janus launcher on %s", board_name());
     ESP_ERROR_CHECK(board_init());
+    ui_show_placeholder();
     launcher_core_log_running();
     launcher_core_boot_history();
 
