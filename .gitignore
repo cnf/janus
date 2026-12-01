@@ -6,3 +6,4 @@ managed_components/
 .devenv.flake.nix
 .direnv/
 Scratch/
+*.lock
