@@ -1,0 +1,9 @@
+# Same chip settings + the SAME partition table as Janus (guests boot under Janus's table).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../boards/tab5/partitions.csv"
+
+# Console on USB Serial/JTAG (/dev/ttyACM0) so the monitor can also TYPE: the default UART0
+# primary + USB "secondary" console is output-only.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
