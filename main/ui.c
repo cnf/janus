@@ -74,6 +74,9 @@ static const ui_metrics_t *M; // picked on the first screen() from the display w
 #endif
 
 static QueueHandle_t s_pick;
+static lv_obj_t *s_row; // card row of the current screen (buttons page through it), or NULL
+
+static void on_button(int b);
 
 // ---- helpers --------------------------------------------------------------------------------
 
@@ -130,10 +133,14 @@ static lv_obj_t *screen(const char *title)
     if (!s_pick) {
         s_pick = xQueueCreate(1, sizeof(int));
         M = lv_display_get_horizontal_resolution(board_display()) < 640 ? &COMPACT : &LARGE;
+        if (board_button_count() >= 3) {
+            board_set_button_cb(on_button); // lock is recursive: fine inside our own lock
+        }
     }
     xQueueReset(s_pick); // drop taps meant for the previous screen
 
     lv_obj_t *scr = lv_screen_active();
+    s_row = NULL;
     lv_obj_clean(scr);
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
@@ -321,7 +328,30 @@ static lv_obj_t *card_row(void)
         lv_obj_set_scroll_snap_x(row, LV_SCROLL_SNAP_CENTER);
         lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
     }
+    s_row = row;
     return row;
+}
+
+// Board buttons (Core2: A / B / C under the screen) on a card row: previous / tap / next.
+// Runs in the LVGL task with the lock held.
+static void on_button(int b)
+{
+    if (!s_row || !M->compact) {
+        return; // no paging on the large layout (all cards visible)
+    }
+    int n = (int)lv_obj_get_child_count(s_row);
+    int step = M->w - 2 * M->row_pad + M->row_gap;
+    int cur = (lv_obj_get_scroll_x(s_row) + step / 2) / step;
+    if (b == 0 && cur > 0) {
+        lv_obj_scroll_to_x(s_row, (cur - 1) * step, LV_ANIM_ON);
+    } else if (b == 2 && cur < n - 1) {
+        lv_obj_scroll_to_x(s_row, (cur + 1) * step, LV_ANIM_ON);
+    } else if (b == 1 && cur >= 0 && cur < n) {
+        lv_obj_t *c = lv_obj_get_child(s_row, cur);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_CLICKABLE)) {
+            lv_obj_send_event(c, LV_EVENT_CLICKED, NULL); // same path as a tap on the card
+        }
+    }
 }
 
 int ui_run_menu(const launcher_guest_t *guests, int count, int selected, const char *footer_text)

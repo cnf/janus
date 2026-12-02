@@ -95,6 +95,16 @@ void board_sd_unmount(void)
     }
 }
 
+int board_button_count(void)
+{
+    return 0;
+}
+
+void board_set_button_cb(board_button_cb_t cb)
+{
+    (void)cb;
+}
+
 lv_display_t *board_display(void)
 {
     return s_disp;

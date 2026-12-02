@@ -28,6 +28,13 @@ lv_display_t *board_display(void);
 esp_err_t board_sd_mount(const char **mount_point);
 void board_sd_unmount(void);
 
+// Buttons outside the display, numbered left to right from 0 (Core2: 3 touch zones under the
+// screen; Tab5: none). The callback runs in the LVGL task with the display lock already held,
+// once per press. NULL turns it off.
+typedef void (*board_button_cb_t)(int button);
+int board_button_count(void);
+void board_set_button_cb(board_button_cb_t cb);
+
 // LVGL is not thread safe: wrap every lv_* call. timeout_ms 0 = wait forever.
 bool board_display_lock(uint32_t timeout_ms);
 void board_display_unlock(void);
