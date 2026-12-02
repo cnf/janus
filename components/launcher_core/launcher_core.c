@@ -53,6 +53,7 @@ int launcher_core_scan_guests(launcher_guest_t *out, int max)
         snprintf(g->label, sizeof(g->label), "%s", desc.project_name);
         snprintf(g->version, sizeof(g->version), "%s", desc.version);
         snprintf(g->idf_ver, sizeof(g->idf_ver), "%s", desc.idf_ver);
+        snprintf(g->date, sizeof(g->date), "%.*s", (int)sizeof(desc.date), desc.date);
 
         // Image length from the segment headers (no hash check; the bootloader verifies on boot).
         esp_partition_pos_t pos = {.offset = p->address, .size = p->size};

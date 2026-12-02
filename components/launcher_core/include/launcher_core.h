@@ -20,6 +20,7 @@ typedef struct {
     char label[LAUNCHER_LABEL_LEN];  // image project_name
     char version[32];                // image version
     char idf_ver[32];                // IDF the image was built with
+    char date[16];                   // compile date as IDF stores it ("Dec  1 2026")
     uint32_t image_size;             // bytes used by the image (0 if unknown)
     uint32_t slot_size;              // partition size
 } launcher_guest_t;

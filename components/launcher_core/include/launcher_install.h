@@ -50,9 +50,17 @@ launcher_img_status_t launcher_install_check(const char *path, launcher_image_t 
 // Check every *.bin in `dir`, sorted by file name. Returns the count, or -1 if `dir` can't be opened.
 int launcher_install_scan(const char *dir, launcher_image_t *out, int max);
 
-// Progress: `done` of `total` bytes written. Called from the installing task.
+// True if ota_<ota_slot> holds exactly this image (same length, SHA-256 of the slot's bytes).
+// Reads up to image_len bytes of flash, only when the lengths match.
+bool launcher_install_same(const launcher_image_t *img, uint8_t ota_slot);
+
+// Human-readable chip name for an esp_chip_id_t value ("ESP32-S3"), "chip 0x.." if unknown.
+const char *launcher_chip_name(uint16_t chip_id);
+
+// `done` of `total` bytes written. Called from the installing task.
 typedef void (*launcher_progress_cb_t)(uint32_t done, uint32_t total, void *ctx);
 
+// Progress: called once with done = 0 before the erase (can take seconds), then per chunk.
 // Install a checked image into ota_<ota_slot>. Re-checks the file first (card may have changed),
 // erases, writes everything except the first 4 KB, then the first 4 KB (header) last, then
 // verifies the slot (SHA-256 read-back + esp_image_verify). On failure after the erase the slot

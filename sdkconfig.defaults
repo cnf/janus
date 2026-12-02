@@ -1,1 +1,4 @@
 # Shared defaults for every board. Board specifics live in boards/<BOARD>/sdkconfig.defaults.
+
+# app_main runs the SD install (FATFS + SHA-256 + image checks): default 3.5 KB is too tight.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

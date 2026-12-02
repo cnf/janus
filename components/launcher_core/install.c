@@ -184,6 +184,27 @@ out:
     return st;
 }
 
+const char *launcher_chip_name(uint16_t chip_id)
+{
+    static const struct {
+        uint16_t id;
+        const char *name;
+    } chips[] = {
+        {ESP_CHIP_ID_ESP32, "ESP32"},       {ESP_CHIP_ID_ESP32S2, "ESP32-S2"}, {ESP_CHIP_ID_ESP32C3, "ESP32-C3"},
+        {ESP_CHIP_ID_ESP32S3, "ESP32-S3"},  {ESP_CHIP_ID_ESP32C2, "ESP32-C2"}, {ESP_CHIP_ID_ESP32C6, "ESP32-C6"},
+        {ESP_CHIP_ID_ESP32H2, "ESP32-H2"},  {ESP_CHIP_ID_ESP32P4, "ESP32-P4"}, {ESP_CHIP_ID_ESP32C5, "ESP32-C5"},
+        {ESP_CHIP_ID_ESP32C61, "ESP32-C61"},
+    };
+    for (size_t i = 0; i < sizeof(chips) / sizeof(chips[0]); i++) {
+        if (chips[i].id == chip_id) {
+            return chips[i].name;
+        }
+    }
+    static char other[16];
+    snprintf(other, sizeof(other), "chip 0x%04x", chip_id);
+    return other;
+}
+
 launcher_img_status_t launcher_install_check(const char *path, launcher_image_t *img)
 {
     memset(img, 0, sizeof(*img));
@@ -263,6 +284,25 @@ static esp_err_t flash_sha256(const esp_partition_t *p, uint32_t len, uint8_t *b
     return err;
 }
 
+bool launcher_install_same(const launcher_image_t *img, uint8_t ota_slot)
+{
+    const esp_partition_t *p =
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_OTA(ota_slot), NULL);
+    if (!p || img->status != LAUNCHER_IMG_OK || img->image_len > p->size) {
+        return false;
+    }
+    esp_partition_pos_t pos = {.offset = p->address, .size = p->size};
+    esp_image_metadata_t meta;
+    if (esp_image_get_metadata(&pos, &meta) != ESP_OK || meta.image_len != img->image_len) {
+        return false;
+    }
+    uint8_t *buf = malloc(CHUNK), sha[32];
+    bool same = buf && flash_sha256(p, img->image_len, buf, sha) == ESP_OK &&
+                memcmp(sha, img->sha256, sizeof(sha)) == 0;
+    free(buf);
+    return same;
+}
+
 esp_err_t launcher_install_write(const launcher_image_t *img, uint8_t ota_slot,
                                  launcher_progress_cb_t cb, void *ctx)
 {
@@ -307,6 +347,9 @@ esp_err_t launcher_install_write(const launcher_image_t *img, uint8_t ota_slot,
         goto out;
     }
 
+    if (cb) {
+        cb(0, len, ctx); // erase next: seconds without progress
+    }
     uint32_t erase_len = (len + p->erase_size - 1) & ~(p->erase_size - 1);
     ESP_LOGI(TAG, "ota_%u: erasing %" PRIu32 " KB", ota_slot, erase_len / 1024);
     err = esp_partition_erase_range(p, 0, erase_len);
