@@ -60,8 +60,12 @@ static bool reset_keeps_guest(soc_reset_reason_t reason)
 {
     switch (reason) {
     case RESET_REASON_CORE_SW:          // esp_restart()
-    case RESET_REASON_CPU_SW:           // panic reboot
+    case RESET_REASON_CPU0_SW:          // panic reboot (the name every target has)
+#if CONFIG_IDF_TARGET_ESP32
+    case RESET_REASON_CORE_RTC_WDT:     // ESP32 name of the RTC watchdog core reset (0x09)
+#else
     case RESET_REASON_CORE_RWDT:        // guest-triggered RTC watchdog reset (OrcSDR clean restart)
+#endif
     case RESET_REASON_CORE_DEEP_SLEEP:  // wake from deep sleep
         return true;
     default:

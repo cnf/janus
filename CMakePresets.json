@@ -11,6 +11,17 @@
                 "SDKCONFIG": "sdkconfig",
                 "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;boards/tab5/sdkconfig.defaults"
             }
+        },
+        {
+            "name": "Core2",
+            "displayName": "M5Stack Core2 (ESP32)",
+            "binaryDir": "build",
+            "cacheVariables": {
+                "IDF_TARGET": "esp32",
+                "BOARD": "core2",
+                "SDKCONFIG": "sdkconfig",
+                "SDKCONFIG_DEFAULTS": "sdkconfig.defaults;boards/core2/sdkconfig.defaults"
+            }
         }
     ]
 }

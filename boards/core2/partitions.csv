@@ -1,0 +1,15 @@
+# Janus shared partition table: M5Stack Core2, 16 MB.
+# Launcher + every guest boot under THIS table, so it holds every partition any guest needs.
+# - Table offset must stay 0x8000: guests are built with it compiled in and read the table there.
+# - No otadata: the Janus bootloader picks the image (reset reason + janus_boot), not otadata.
+# - App partitions are 64 KB aligned.
+# Name,          Type, SubType,  Offset,   Size,     Flags
+nvs,             data, nvs,      0x9000,   0x6000,
+phy_init,        data, phy,      0xf000,   0x1000,
+factory,         app,  factory,  0x10000,  0x100000,
+# Guests: two 6 MB slots, same as the Tab5
+ota_0,           app,  ota_0,    0x110000, 0x600000,
+ota_1,           app,  ota_1,    0x710000, 0x600000,
+coredump,        data, coredump, 0xd10000, 0x10000,
+# Janus boot selection record (janus_policy.h). Own sector; only the launcher writes it.
+janus_boot,      data, 0x4a,     0xd20000, 0x1000,

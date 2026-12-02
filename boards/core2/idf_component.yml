@@ -1,0 +1,8 @@
+# Board-only dependencies: only the selected boards/<BOARD> dir is scanned, so non-Core2 builds never pull these.
+dependencies:
+  idf: ">=5.4"
+  espressif/m5stack_core_2:
+    version: "~3.0.3"
+  lvgl/lvgl:
+    version: "^9"
+    public: true  # board.h hands out lv_display_t; the UI code includes lvgl.h through this component
