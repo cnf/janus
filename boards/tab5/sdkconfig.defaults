@@ -30,3 +30,7 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 
 # SD card (Install from SD): never format a card that fails to mount.
 CONFIG_BSP_SD_FORMAT_ON_MOUNT_FAIL=n
+
+# Keep the MIPI-DSI refresh running while flash is erased/written (SD install); else the panel
+# flashes blue. Needs the IRAM DSI callback in board.c.
+CONFIG_LCD_DSI_ISR_CACHE_SAFE=y

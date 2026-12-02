@@ -1,7 +1,49 @@
 #include "board.h"
 
 #include "bsp/m5stack_tab5.h"
+#include "esp_attr.h"
+#include "esp_lcd_mipi_dsi.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
+#include "src/display/lv_display_private.h" // lv_display_t.flushing, cleared from the IRAM callback
+
+// Display keeps running during flash erase/write (SD install):
+// CONFIG_LCD_DSI_ISR_CACHE_SAFE keeps the DSI refresh DMA restarting while the cache is off;
+// without it the panel underruns and flashes blue. That option makes the DSI driver reject
+// callbacks that aren't in IRAM, and esp_lvgl_port registers a flash-resident one (its
+// registration then fails and LVGL waits forever for flush-ready). The linker wrap
+// (boards/tab5/CMakeLists.txt) swaps it for flush_ready_iram below, same behaviour.
+esp_err_t __real_esp_lcd_dpi_panel_register_event_callbacks(esp_lcd_panel_handle_t panel,
+                                                            const esp_lcd_dpi_panel_event_callbacks_t *cbs,
+                                                            void *user_ctx);
+
+static IRAM_ATTR bool flush_ready_iram(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata,
+                                       void *user_ctx)
+{
+    ((lv_display_t *)user_ctx)->flushing = 0; // = lv_display_flush_ready(), which lives in flash
+    return false;
+}
+
+esp_err_t __wrap_esp_lcd_dpi_panel_register_event_callbacks(esp_lcd_panel_handle_t panel,
+                                                            const esp_lcd_dpi_panel_event_callbacks_t *cbs,
+                                                            void *user_ctx)
+{
+    esp_lcd_dpi_panel_event_callbacks_t mine = *cbs;
+    if (mine.on_color_trans_done) {
+        mine.on_color_trans_done = flush_ready_iram; // the only one esp_lvgl_port sets (avoid_tearing off)
+    }
+    if (mine.on_frame_buf_complete || mine.on_vsync) {
+        ESP_LOGE("board", "unexpected DSI callback (avoid_tearing on?); not IRAM-safe");
+    }
+    if (!esp_ptr_internal(user_ctx)) {
+        ESP_LOGE("board", "LVGL display object in PSRAM; DSI driver will refuse the callback");
+    }
+    esp_err_t err = __real_esp_lcd_dpi_panel_register_event_callbacks(panel, &mine, user_ctx);
+    if (err != ESP_OK) {
+        ESP_LOGE("board", "DSI callback registration failed: %s", esp_err_to_name(err));
+    }
+    return err;
+}
 
 static const char *TAG = "board";
 static lv_display_t *s_disp;
