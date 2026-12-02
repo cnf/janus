@@ -11,29 +11,51 @@ library. That includes third-party firmware you don't build yourself.
 
 ![Boot menu](docs/img/menu.png)
 
-First target: the **M5Stack Tab5** (ESP32-P4, 16 MB flash, 1280x720 touch). The board-specific part
-is kept behind a `boards/<BOARD>` folder so other boards can be added.
+## Supported boards
 
-## Building and flashing (Tab5)
+| Board | Chip | Display | Input |
+|---|---|---|---|
+| M5Stack Tab5 | ESP32-P4 | 1280x720 | touch |
+| M5Stack Core2 | ESP32 | 320x240, compact layout | touch, plus the three touch buttons under the screen |
+
+Both have 16 MB flash and two 6 MB guest slots. The board-specific part is kept behind a
+`boards/<BOARD>` folder so other boards can be added.
+
+On the Core2 the menu shows one slot per page: swipe, or use the buttons (A previous, B open,
+C next).
+
+## Building and flashing
 
 Needs ESP-IDF v6.1 for the launcher and v5.5.2 for the bootloader. The repo has a
-[devenv](https://devenv.sh) setup that provides both.
+[devenv](https://devenv.sh) setup that provides both. Every board uses one `build/` folder; run
+`rm -rf build sdkconfig` when switching boards.
+
+| | Tab5 | Core2 |
+|---|---|---|
+| Preset | `Tab5` | `Core2` |
+| Chip (esptool / `set-target`) | `esp32p4` | `esp32` |
+| Bootloader offset | 0x2000 | 0x1000 |
 
 1. Build and flash the launcher, partition table and a bootloader:
 
-       idf.py --preset Tab5 build flash monitor
+       idf.py --preset Tab5 build flash monitor      # or --preset Core2
 
 2. Replace that bootloader with one built with ESP-IDF v5.5.2. A bootloader can only boot apps built
-   with the same or a newer ESP-IDF, so it has to be built with the oldest IDF among your guests:
+   with the same or a newer ESP-IDF, so it has to be built with the oldest IDF among your guests.
+   Every board uses the same pinned version:
 
        cd tools/bootloader
-       IDF_VERSION=v5.5.2 idf.py bootloader
+       rm -rf build sdkconfig
+       IDF_VERSION=v5.5.2 idf.py set-target esp32p4 bootloader
        esptool.py --chip esp32p4 -p /dev/ttyACM0 write-flash 0x2000 build/bootloader/bootloader.bin
+
+   For the Core2: `set-target esp32`, `--chip esp32`, and offset `0x1000`.
 
    A later `idf.py flash` in the repo root writes the v6.1 bootloader again. Use `idf.py app-flash`
    for launcher-only updates, or repeat this step. See [`tools/bootloader/README.md`](tools/bootloader/README.md).
 
-3. Install guests, either with **Install from SD** or over USB, app-only, at the slot's offset:
+3. Install guests, either with **Install from SD** or over USB, app-only, at the slot's offset (the
+   same on both boards):
 
        esptool.py --chip esp32p4 -p /dev/ttyACM0 write-flash 0x110000 my_app.bin   # Slot 0
        esptool.py --chip esp32p4 -p /dev/ttyACM0 write-flash 0x710000 other.bin    # Slot 1
@@ -98,10 +120,17 @@ What this means in practice:
 On the Tab5 every physical reset, even a battery pull, reports the same reset code as a hardware
 watchdog. So a guest that hangs and gets reset by the watchdog lands in the menu, not back in itself.
 
+To start a guest, the launcher stores the pick and restarts. On the Core2 (ESP32) it uses a full
+digital-system reset instead of `esp_restart()`, so the guest starts with the chip as clean as after
+power-on. With a plain CPU restart, CircuitPython couldn't draw on the display after the launcher.
+
 ## The shared partition table
 
 Every guest boots under Janus's partition table instead of its own, so that table has to hold every
-partition any guest looks up. The Tab5 table ([`boards/tab5/partitions.csv`](boards/tab5/partitions.csv)):
+partition any guest looks up. Both boards use the same app layout (launcher in `factory`, two 6 MB
+slots at the same offsets). They differ in the data partitions their guests need.
+
+The Tab5 table ([`boards/tab5/partitions.csv`](boards/tab5/partitions.csv)):
 
 | Partition | Offset | Size | Used for |
 |---|---|---|---|
@@ -114,12 +143,24 @@ partition any guest looks up. The Tab5 table ([`boards/tab5/partitions.csv`](boa
 | `orcmaps_world` | 0xd50000 | 1 MB | OrcSDR map data |
 | `janus_boot` | 0xe50000 | 4 KB | the boot selection |
 
+The Core2 table ([`boards/core2/partitions.csv`](boards/core2/partitions.csv)) has the same first
+five entries, then:
+
+| Partition | Offset | Size | Used for |
+|---|---|---|---|
+| `coredump` | 0xd10000 | 64 KB | |
+| `janus_boot` | 0xd20000 | 4 KB | the boot selection |
+| `user_fs` | 0xd30000 | 2880 KB | FAT; CircuitPython's `CIRCUITPY` drive |
+
 A guest does not need rebuilding for this table. ESP-IDF apps read the partition table from flash at
 runtime and aren't tied to a flash address. What a guest needs:
 
 - its app fits in a 6 MB slot;
 - every partition it looks up (by label or subtype) exists in this table;
 - it was built with an ESP-IDF at least as new as the bootloader (v5.5.2).
+
+A guest that boots but finds a partition missing often just reboots, so it looks like a boot loop.
+CircuitPython did this on the Core2 until `user_fs` was added.
 
 ## Project layout
 
@@ -130,19 +171,21 @@ runtime and aren't tied to a flash address. What a guest needs:
 | `components/janus_policy/` | the `janus_boot` record shared by the launcher and the bootloader |
 | `bootloader_components/` | the custom second-stage bootloader |
 | `boards/tab5/` | Tab5 display, touch, SD card, partition table, sdkconfig |
-| `tools/bootloader/` | builds the bootloader with ESP-IDF v5.5.2 |
+| `boards/core2/` | Core2 display, touch + buttons, SD card, partition table, sdkconfig |
+| `tools/bootloader/` | builds the bootloader with ESP-IDF v5.5.2, for every board |
 | `tools/test_guest/` | minimal guest app for testing |
 | `docs/mockups/` | HTML mockups of every screen |
 | `docs/logo.svg` | the logo |
 
 ## Known limitations
 
-- Only the Tab5 board exists so far.
 - No way back from a guest except RESET (or power off/on). Janus can't add a menu entry or gesture
   inside a guest without changing it.
 - Slots have a fixed size. Changing the partition layout means re-installing the guests.
 - All guests share one NVS partition. Two guests that use the same NVS namespace and keys will see
   each other's settings.
+- The Core2 build is for the original Core2 (AXP192 power chip). The Core2 v1.1 (AXP2101) needs
+  `CONFIG_BSP_PMU_AXP2101=y` in `boards/core2/sdkconfig.defaults`; untested.
 - Not built yet: deleting images from the card, installing data partitions (such as map files), and
   updating Janus itself from the SD card.
 
