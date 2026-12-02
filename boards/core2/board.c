@@ -2,6 +2,7 @@
 
 #include "bsp/m5stack_core_2.h"
 #include "esp_log.h"
+#include "esp_vfs_fat.h"
 #include "src/indev/lv_indev_private.h" // lv_indev_t.read_cb: wrapped below
 
 static const char *TAG = "board";
@@ -60,17 +61,38 @@ esp_err_t board_init(void)
     return bsp_display_backlight_on();
 }
 
-// SD shares SPI2 with the LCD and the BSP warns they don't work together (its unmount frees the
-// bus under the LCD). Off until the SD phase has tested that; the UI shows "no card".
+// SD shares SPI2 with the LCD (separate CS). The BSP's README says they don't work together; the
+// concrete problem in its code is bsp_sdcard_unmount(), which spi_bus_free()s the bus the LCD is
+// still on. So: mount through the BSP (the bus is already up from the LCD, its init is skipped)
+// and unmount the FAT/card ourselves, leaving the bus alone. The SDSPI driver acquires the bus
+// per command, so LCD flushes wait in between instead of colliding.
+static bool s_sd_mounted;
+
 esp_err_t board_sd_mount(const char **mount_point)
 {
-    (void)mount_point;
-    ESP_LOGW(TAG, "SD not supported on this board yet");
-    return ESP_ERR_NOT_SUPPORTED;
+    if (s_sd_mounted) { // menu and test console share one mount
+        *mount_point = BSP_SD_MOUNT_POINT;
+        return ESP_OK;
+    }
+    esp_err_t err = bsp_sdcard_mount(); // never formats: CONFIG_BSP_SD_FORMAT_ON_MOUNT_FAIL is off
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "SD mount failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    sdmmc_card_t *card = bsp_sdcard_get_handle();
+    ESP_LOGI(TAG, "SD mounted: %s, %llu MB", card->cid.name,
+             (unsigned long long)card->csd.capacity * card->csd.sector_size / (1024 * 1024));
+    s_sd_mounted = true;
+    *mount_point = BSP_SD_MOUNT_POINT;
+    return ESP_OK;
 }
 
 void board_sd_unmount(void)
 {
+    if (s_sd_mounted) {
+        esp_vfs_fat_sdcard_unmount(BSP_SD_MOUNT_POINT, bsp_sdcard_get_handle()); // NOT bsp_sdcard_unmount
+        s_sd_mounted = false;
+    }
 }
 
 int board_button_count(void)

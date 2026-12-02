@@ -13,3 +13,6 @@ ota_1,           app,  ota_1,    0x710000, 0x600000,
 coredump,        data, coredump, 0xd10000, 0x10000,
 # Janus boot selection record (janus_policy.h). Own sector; only the launcher writes it.
 janus_boot,      data, 0x4a,     0xd20000, 0x1000,
+# CircuitPython's CIRCUITPY drive: it looks up the first data/fat partition and panics at boot
+# (silent reboot loop) without one. Rest of the flash, ~2.8 MB; CircuitPython formats it itself.
+user_fs,         data, fat,      0xd30000, 0x2d0000,

@@ -118,6 +118,16 @@ static int wait_tap(void)
     return v;
 }
 
+// End a too-long label in "...". LVGL only does that once the height is fixed (an auto-height
+// label wraps instead), so on compact screens pin it to one line. Large layout: unchanged.
+static void one_line(lv_obj_t *l)
+{
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    if (M->compact) {
+        lv_obj_set_height(l, lv_font_get_line_height(lv_obj_get_style_text_font(l, 0)));
+    }
+}
+
 // Flat button with a centered label.
 static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t color, int w, int h, const lv_font_t *font)
 {
@@ -151,7 +161,7 @@ static lv_obj_t *screen(const char *title)
     lv_obj_t *t = label(header, title, M->big, COL_TEXT);
     if (M->compact) { // leave room for Back / Install on the right
         lv_obj_set_width(t, M->w - 2 * M->pad - M->back_w - 8);
-        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+        one_line(t);
     }
     lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
     return header;
@@ -274,7 +284,7 @@ static lv_obj_t *card(lv_obj_t *row, const launcher_guest_t *g, bool last, const
     lv_obj_t *name = label(c, g->present ? g->label : "empty", M->big,
                            g->present ? COL_TEXT : COL_DIMMER);
     lv_obj_set_width(name, LV_PCT(100));
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    one_line(name);
     lv_obj_set_style_margin_top(name, M->name_gap, 0);
 
     char meta[192], size[24], total[24], date[16];
@@ -460,8 +470,6 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_LEFT, 0);
     lv_obj_set_style_border_width(r, M->img_border, 0);
     lv_obj_set_style_border_color(r, lv_color_hex(ok ? COL_ACTION : (same ? COL_STATE : COL_EMPTY)), 0);
-    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     // Name: from the image; file name (without .bin) when the image has no app description.
     char name[64];
@@ -471,19 +479,39 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
         snprintf(name, sizeof(name), "%.*s", (int)(strlen(m->file) > 4 ? strlen(m->file) - 4 : strlen(m->file)),
                  m->file);
     }
-    lv_obj_t *n = label(r, name, M->small, (ok || same) ? COL_TEXT : COL_DIMMER);
-    if (M->compact) {
-        lv_obj_set_flex_grow(n, 1); // no meta column: name takes the room
-    } else {
-        lv_obj_set_width(n, M->img_col_w);
+
+    if (M->compact) { // two full-width lines: name + version / reason, or size + file
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        char line[128], size[24];
+        snprintf(line, sizeof(line), "%s %s", name, m->label[0] ? m->version : "");
+        lv_obj_t *n = label(r, line, M->small, (ok || same) ? COL_TEXT : COL_DIMMER);
+        lv_obj_set_width(n, LV_PCT(100));
+        one_line(n);
+        if (why) {
+            snprintf(line, sizeof(line), "%s", why);
+        } else {
+            mb(size, sizeof(size), m->image_len);
+            snprintf(line, sizeof(line), "%s  -  %s", size, m->file);
+        }
+        lv_obj_t *d = label(r, line, M->small, why ? COL_STATE : COL_DIM);
+        lv_obj_set_width(d, LV_PCT(100));
+        one_line(d);
+        if (ok) {
+            tappable(r, index);
+        }
+        return;
     }
-    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
+
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *n = label(r, name, M->small, (ok || same) ? COL_TEXT : COL_DIMMER);
+    lv_obj_set_width(n, M->img_col_w);
+    one_line(n);
 
     // Two lines: version . build date / IDF . size (never wraps).
     char meta[128], date[16], size[24];
-    if (M->compact) {
-        meta[0] = '\0';
-    } else if (m->label[0]) {
+    if (m->label[0]) {
         iso_date(date, sizeof(date), m->date);
         mb(size, sizeof(size), m->image_len);
         snprintf(meta, sizeof(meta), "%s  -  %s\nIDF %s  -  %s", m->version, date, m->idf_ver, size);
@@ -492,11 +520,9 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
     } else {
         meta[0] = '\0';
     }
-    if (meta[0] || !M->compact) {
-        lv_obj_t *mt = label(r, meta, M->small, COL_DIM);
-        lv_obj_set_flex_grow(mt, 1);
-        lv_label_set_long_mode(mt, LV_LABEL_LONG_MODE_DOTS);
-    }
+    lv_obj_t *mt = label(r, meta, M->small, COL_DIM);
+    lv_obj_set_flex_grow(mt, 1);
+    one_line(mt);
 
     // Right: file name hint, or the reason it can't be picked.
     char right[96];
@@ -507,7 +533,7 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
     }
     lv_obj_t *rt = label(r, right, M->small, why ? COL_STATE : COL_FOOTER);
     lv_obj_set_width(rt, M->img_col_w);
-    lv_label_set_long_mode(rt, LV_LABEL_LONG_MODE_DOTS);
+    one_line(rt);
     lv_obj_set_style_text_align(rt, LV_TEXT_ALIGN_RIGHT, 0);
 
     if (ok) {
@@ -519,7 +545,7 @@ int ui_pick_image(const launcher_guest_t *slot, const launcher_image_t *imgs, co
                   const char *dir_name)
 {
     char title[48], sub[160], total[24], date[16];
-    snprintf(title, sizeof(title), "Install into Slot %u", slot->ota_slot);
+    snprintf(title, sizeof(title), M->compact ? "Install to Slot %u" : "Install into Slot %u", slot->ota_slot);
     mb(total, sizeof(total), slot->slot_size);
 
     board_display_lock(0);
@@ -534,7 +560,7 @@ int ui_pick_image(const launcher_guest_t *slot, const launcher_image_t *imgs, co
     }
     lv_obj_t *s = label(lv_screen_active(), sub, M->small, COL_DIM);
     lv_obj_set_width(s, M->w - 2 * M->pad);
-    lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_DOTS);
+    one_line(s);
     lv_obj_align(s, LV_ALIGN_TOP_LEFT, M->pad, M->header_h + M->vgap);
 
     // Scrolling list (6 rows visible on the large layout).
@@ -566,52 +592,89 @@ static void swap_box(lv_obj_t *parent, const char *top, const char *name, const 
     lv_obj_set_style_pad_row(b, M->compact ? 2 : 10, 0);
     lv_obj_t *t = label(b, top, M->small, COL_DIM);
     lv_obj_set_width(t, LV_PCT(100));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    one_line(t);
     lv_obj_t *n = label(b, name, M->big, old ? COL_DIM : COL_TEXT);
     lv_obj_set_width(n, LV_PCT(100));
-    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
+    one_line(n);
     if (old) {
         lv_obj_set_style_text_decor(n, LV_TEXT_DECOR_STRIKETHROUGH, 0);
     }
     lv_obj_t *m = label(b, meta, M->small, COL_DIM);
     lv_obj_set_width(m, LV_PCT(100));
-    lv_label_set_long_mode(m, LV_LABEL_LONG_MODE_DOTS);
+    one_line(m);
+}
+
+// Compact confirm: one full-width box per side, two lines each (the side-by-side boxes don't fit).
+static void swap_lines(lv_obj_t *parent, const char *line1, const char *line2, bool old)
+{
+    lv_obj_t *b = plain_box(parent, COL_CARD);
+    lv_obj_set_size(b, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(b, M->swap_pad, 0);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(b, 2, 0);
+    lv_obj_set_style_border_side(b, LV_BORDER_SIDE_LEFT, 0);
+    lv_obj_set_style_border_width(b, M->img_border, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(old ? COL_DIMMER : COL_ACTION), 0);
+    lv_obj_t *a = label(b, line1, M->small, old ? COL_DIM : COL_TEXT);
+    lv_obj_set_width(a, LV_PCT(100));
+    one_line(a);
+    lv_obj_t *c = label(b, line2, M->small, COL_DIM);
+    lv_obj_set_width(c, LV_PCT(100));
+    one_line(c);
 }
 
 bool ui_confirm(const launcher_guest_t *slot, const launcher_image_t *img)
 {
-    char title[48], top[48], meta[96], date[16], size[24], warn[96];
-    snprintf(title, sizeof(title), "Install into Slot %u", slot->ota_slot);
+    char title[48], top[48], meta[160], date[16], size[24], warn[96];
+    snprintf(title, sizeof(title), M->compact ? "Install to Slot %u" : "Install into Slot %u", slot->ota_slot);
 
     board_display_lock(0);
     header_board(screen(title));
     lv_obj_t *col = center_column();
 
-    lv_obj_t *swap = plain_box(col, COL_BG);
-    lv_obj_set_size(swap, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(swap, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(swap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(swap, M->swap_gap, 0);
-
-    snprintf(top, sizeof(top), "Slot %u now", slot->ota_slot);
-    if (slot->present) {
-        snprintf(meta, sizeof(meta), "%s  -  IDF %s", slot->version, slot->idf_ver);
-        swap_box(swap, top, slot->label, meta, true);
-        snprintf(warn, sizeof(warn), "The current app in Slot %u is erased. Settings (NVS) are kept.",
-                 slot->ota_slot);
+    if (M->compact) {
+        char l1[160];
+        if (slot->present) {
+            snprintf(l1, sizeof(l1), "Now: %s %s", slot->label, slot->version);
+            snprintf(meta, sizeof(meta), "IDF %s  -  erased", slot->idf_ver);
+        } else {
+            snprintf(l1, sizeof(l1), "Now: empty");
+            meta[0] = '\0';
+        }
+        swap_lines(col, l1, meta, true);
+        iso_date(date, sizeof(date), img->date);
+        mb(size, sizeof(size), img->image_len);
+        snprintf(l1, sizeof(l1), "New: %s %s", img->label, img->version);
+        snprintf(meta, sizeof(meta), "%s  -  %s  -  %s", date, size, img->file);
+        swap_lines(col, l1, meta, false);
+        label(col, "Settings (NVS) are kept.", M->small, COL_DIM);
     } else {
-        swap_box(swap, top, "empty", "", true);
-        snprintf(warn, sizeof(warn), "Settings (NVS) are kept.");
-    }
-    label(swap, LV_SYMBOL_RIGHT, M->big, COL_ACTION);
-    iso_date(date, sizeof(date), img->date);
-    mb(size, sizeof(size), img->image_len);
-    snprintf(meta, sizeof(meta), "%s  -  %s  -  %s", img->version, date, size);
-    swap_box(swap, img->file, img->label, meta, false);
+        lv_obj_t *swap = plain_box(col, COL_BG);
+        lv_obj_set_size(swap, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(swap, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(swap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(swap, M->swap_gap, 0);
 
-    lv_obj_t *w = label(col, warn, M->small, COL_DIM);
-    lv_obj_set_width(w, LV_PCT(100)); // wrap on small screens
-    lv_obj_set_style_text_align(w, LV_TEXT_ALIGN_CENTER, 0);
+        snprintf(top, sizeof(top), "Slot %u now", slot->ota_slot);
+        if (slot->present) {
+            snprintf(meta, sizeof(meta), "%s  -  IDF %s", slot->version, slot->idf_ver);
+            swap_box(swap, top, slot->label, meta, true);
+            snprintf(warn, sizeof(warn), "The current app in Slot %u is erased. Settings (NVS) are kept.",
+                     slot->ota_slot);
+        } else {
+            swap_box(swap, top, "empty", "", true);
+            snprintf(warn, sizeof(warn), "Settings (NVS) are kept.");
+        }
+        label(swap, LV_SYMBOL_RIGHT, M->big, COL_ACTION);
+        iso_date(date, sizeof(date), img->date);
+        mb(size, sizeof(size), img->image_len);
+        snprintf(meta, sizeof(meta), "%s  -  %s  -  %s", img->version, date, size);
+        swap_box(swap, img->file, img->label, meta, false);
+
+        lv_obj_t *w = label(col, warn, M->small, COL_DIM);
+        lv_obj_set_width(w, LV_PCT(100));
+        lv_obj_set_style_text_align(w, LV_TEXT_ALIGN_CENTER, 0);
+    }
 
     lv_obj_t *buttons = plain_box(col, COL_BG);
     lv_obj_set_size(buttons, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -629,7 +692,7 @@ static uint32_t s_last_done;
 void ui_progress(const launcher_guest_t *slot, const launcher_image_t *img)
 {
     char title[48], name[96];
-    snprintf(title, sizeof(title), "Installing into Slot %u", slot->ota_slot);
+    snprintf(title, sizeof(title), M->compact ? "Installing Slot %u" : "Installing into Slot %u", slot->ota_slot);
     snprintf(name, sizeof(name), "%s %s", img->label, img->version);
 
     board_display_lock(0);
@@ -637,7 +700,7 @@ void ui_progress(const launcher_guest_t *slot, const launcher_image_t *img)
     lv_obj_t *col = center_column();
     lv_obj_t *n = label(col, name, M->big, COL_TEXT);
     lv_obj_set_width(n, M->w - 2 * M->pad);
-    lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
+    one_line(n);
     lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *bar = plain_box(col, COL_CARD);
     lv_obj_set_size(bar, M->prog_w, M->prog_h);
@@ -691,7 +754,7 @@ void ui_result(bool ok, const launcher_guest_t *slot, const launcher_image_t *im
     lv_obj_t *col = center_column();
     lv_obj_t *b = label(col, big, M->big, ok ? COL_ACTION : COL_STATE);
     lv_obj_set_width(b, M->w - 2 * M->pad);
-    lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_DOTS);
+    one_line(b);
     lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *t = label(col, text, M->small, COL_DIM);
     lv_obj_set_width(t, LV_PCT(100)); // wrap on small screens

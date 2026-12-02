@@ -12,6 +12,10 @@
 #include "esp_partition.h"
 #include "esp_rom_crc.h"
 #include "esp_system.h"
+#if CONFIG_IDF_TARGET_ESP32
+#include "esp_rom_serial_output.h"
+#include "esp_rom_sys.h"
+#endif
 #include "janus_policy.h"
 
 static const char *TAG = "launcher_core";
@@ -128,5 +132,14 @@ esp_err_t launcher_core_boot_guest(uint8_t ota_slot)
     }
 
     ESP_LOGI(TAG, "restarting into ota_%u", ota_slot);
+#if CONFIG_IDF_TARGET_ESP32
+    // ESP32: esp_restart() is a CPU reset (0x0c); the guest inherits peripheral/pin state the
+    // launcher left behind (GPIO matrix, IO_MUX, LCD/SD bus). Seen on the Core2: CircuitPython's
+    // LCD writes have no effect after the launcher, but work from a cold boot. A digital-system
+    // reset (0x03, CORE_SW; the bootloader also keeps the guest on it) clears that like a power-on.
+    fflush(stdout);
+    esp_rom_output_tx_wait_idle(CONFIG_ESP_CONSOLE_ROM_SERIAL_PORT_NUM);
+    esp_rom_software_reset_system();
+#endif
     esp_restart();
 }
