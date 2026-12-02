@@ -9,7 +9,8 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-// Screens as docs/mockups/menu.html and docs/mockups/sd_install.html. Landscape 1280x720.
+// Screens as docs/mockups/menu.html and docs/mockups/sd_install.html. Landscape 1280x720; small
+// displays (Core2 320x240) get the same screens with the COMPACT metrics, slot cards one per page (swipe).
 // Square, opaque fills only (fast path on the P4 PPA). Slots are "Slot N" on screen, ota_N in logs.
 
 #define COL_BG        0x101418
@@ -24,8 +25,49 @@
 #define COL_ACTION    0x0098ff // owner: Boot bar / actions
 #define COL_STATE     0xff6700 // owner: last booted / already installed / failed
 
-#define HEADER_H 88
-#define FOOTER_H 64
+// Every size on screen, per display class. LARGE is the 1280x720 design.
+typedef struct {
+    bool compact;                     // one card per page; header/footer drop the long texts
+    int w, h;                         // display
+    int header_h, footer_h, pad;      // pad = left/right screen margin
+    const lv_font_t *big, *small;     // titles, names, bars / everything else
+    int col_gap;                      // center column row gap
+    int hdr_btn_h, back_w, install_w; // header buttons
+    int row_top, row_pad, row_gap;    // slot card row
+    int card_h, card_pad, card_border, name_gap, meta_gap, bar_h, tag_pad;
+    int vgap, line_h, list_gap;       // image picker: subtitle + list
+    int img_row_h, img_pad, img_border, img_gap, img_col_w;
+    int swap_w, swap_h, swap_pad, swap_gap, btn_w, btn_gap; // confirm
+    int prog_w, prog_h;                                     // progress bar
+} ui_metrics_t;
+
+static const ui_metrics_t LARGE = {
+    .w = 1280, .h = 720, .header_h = 88, .footer_h = 64, .pad = 40,
+    .big = &lv_font_montserrat_48, .small = &lv_font_montserrat_24, .col_gap = 28,
+    .hdr_btn_h = 64, .back_w = 160, .install_w = 260,
+    .row_top = 48, .row_pad = 40, .row_gap = 40,
+    .card_h = 440, .card_pad = 36, .card_border = 4, .name_gap = 40, .meta_gap = 16, .bar_h = 96, .tag_pad = 12,
+    .vgap = 24, .line_h = 32, .list_gap = 12,
+    .img_row_h = 88, .img_pad = 28, .img_border = 8, .img_gap = 24, .img_col_w = 340,
+    .swap_w = 440, .swap_h = 200, .swap_pad = 28, .swap_gap = 48, .btn_w = 360, .btn_gap = 40,
+    .prog_w = 900, .prog_h = 40,
+};
+
+// 320x240. Cards are 280 wide with a 20 px margin so the next one peeks in at the edge.
+static const ui_metrics_t COMPACT = {
+    .compact = true,
+    .w = 320, .h = 240, .header_h = 36, .footer_h = 24, .pad = 8,
+    .big = &lv_font_montserrat_24, .small = &lv_font_montserrat_14, .col_gap = 8,
+    .hdr_btn_h = 28, .back_w = 60, .install_w = 120,
+    .row_top = 8, .row_pad = 20, .row_gap = 8,
+    .card_h = 164, .card_pad = 8, .card_border = 2, .name_gap = 6, .meta_gap = 2, .bar_h = 36, .tag_pad = 4,
+    .vgap = 4, .line_h = 18, .list_gap = 4,
+    .img_row_h = 40, .img_pad = 8, .img_border = 4, .img_gap = 8, .img_col_w = 100,
+    .swap_w = 132, .swap_h = 78, .swap_pad = 6, .swap_gap = 4, .btn_w = 120, .btn_gap = 16,
+    .prog_w = 240, .prog_h = 14,
+};
+
+static const ui_metrics_t *M; // picked on the first screen() from the display width
 
 #if LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR < 3 // enum renamed in LVGL 9.3
 #define LV_LABEL_LONG_MODE_DOTS LV_LABEL_LONG_DOT
@@ -87,6 +129,7 @@ static lv_obj_t *screen(const char *title)
 {
     if (!s_pick) {
         s_pick = xQueueCreate(1, sizeof(int));
+        M = lv_display_get_horizontal_resolution(board_display()) < 640 ? &COMPACT : &LARGE;
     }
     xQueueReset(s_pick); // drop taps meant for the previous screen
 
@@ -96,20 +139,28 @@ static lv_obj_t *screen(const char *title)
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *header = plain_box(scr, COL_HEADER);
-    lv_obj_set_size(header, LV_PCT(100), HEADER_H);
-    lv_obj_set_style_pad_hor(header, 40, 0);
-    lv_obj_align(label(header, title, &lv_font_montserrat_48, COL_TEXT), LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_set_size(header, LV_PCT(100), M->header_h);
+    lv_obj_set_style_pad_hor(header, M->pad, 0);
+    lv_obj_t *t = label(header, title, M->big, COL_TEXT);
+    if (M->compact) { // leave room for Back / Install on the right
+        lv_obj_set_width(t, M->w - 2 * M->pad - M->back_w - 8);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    }
+    lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
     return header;
 }
 
 static void header_board(lv_obj_t *header)
 {
-    lv_obj_align(label(header, board_name(), &lv_font_montserrat_24, COL_DIM), LV_ALIGN_RIGHT_MID, 0, 0);
+    if (M->compact) {
+        return; // no room next to the title
+    }
+    lv_obj_align(label(header, board_name(), M->small, COL_DIM), LV_ALIGN_RIGHT_MID, 0, 0);
 }
 
 static void header_back(lv_obj_t *header)
 {
-    lv_obj_t *b = button(header, "Back", COL_BUTTON, 160, 64, &lv_font_montserrat_24);
+    lv_obj_t *b = button(header, "Back", COL_BUTTON, M->back_w, M->hdr_btn_h, M->small);
     lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
     tappable(b, UI_BACK);
 }
@@ -117,14 +168,14 @@ static void header_back(lv_obj_t *header)
 static lv_obj_t *footer(const char *left, const char *right)
 {
     lv_obj_t *foot = plain_box(lv_screen_active(), COL_BG);
-    lv_obj_set_size(foot, LV_PCT(100), FOOTER_H);
-    lv_obj_set_style_pad_hor(foot, 40, 0);
+    lv_obj_set_size(foot, LV_PCT(100), M->footer_h);
+    lv_obj_set_style_pad_hor(foot, M->pad, 0);
     lv_obj_align(foot, LV_ALIGN_BOTTOM_MID, 0, 0);
     if (left) {
-        lv_obj_align(label(foot, left, &lv_font_montserrat_24, COL_FOOTER), LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_align(label(foot, left, M->small, COL_FOOTER), LV_ALIGN_LEFT_MID, 0, 0);
     }
     if (right) {
-        lv_obj_align(label(foot, right, &lv_font_montserrat_24, COL_FOOTER), LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_align(label(foot, right, M->small, COL_FOOTER), LV_ALIGN_RIGHT_MID, 0, 0);
     }
     return foot;
 }
@@ -133,11 +184,12 @@ static lv_obj_t *footer(const char *left, const char *right)
 static lv_obj_t *center_column(void)
 {
     lv_obj_t *c = plain_box(lv_screen_active(), COL_BG);
-    lv_obj_set_size(c, LV_PCT(100), 720 - HEADER_H - FOOTER_H);
-    lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, HEADER_H);
+    lv_obj_set_size(c, LV_PCT(100), M->h - M->header_h - M->footer_h);
+    lv_obj_align(c, LV_ALIGN_TOP_LEFT, 0, M->header_h);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(c, 28, 0);
+    lv_obj_set_style_pad_row(c, M->col_gap, 0);
+    lv_obj_set_style_pad_hor(c, M->pad, 0);
     return c;
 }
 
@@ -183,13 +235,17 @@ static void on_card(lv_event_t *e)
 }
 
 // One card per slot. `bar_text` NULL = no action bar (empty slot in the menu).
-static void card(lv_obj_t *row, const launcher_guest_t *g, bool last, const char *bar_text, bool size_only)
+static lv_obj_t *card(lv_obj_t *row, const launcher_guest_t *g, bool last, const char *bar_text, bool size_only)
 {
     lv_obj_t *c = plain_box(row, g->present ? COL_CARD : COL_EMPTY);
-    lv_obj_set_flex_grow(c, 1);
+    if (M->compact) {
+        lv_obj_set_width(c, M->w - 2 * M->row_pad); // one per page
+    } else {
+        lv_obj_set_flex_grow(c, 1);
+    }
     lv_obj_set_height(c, LV_PCT(100));
-    lv_obj_set_style_pad_all(c, 36, 0);
-    lv_obj_set_style_border_width(c, 4, 0);
+    lv_obj_set_style_pad_all(c, M->card_pad, 0);
+    lv_obj_set_style_border_width(c, M->card_border, 0);
     lv_obj_set_style_border_color(c, lv_color_hex(last ? COL_STATE : (g->present ? COL_CARD : COL_EMPTY)), 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
 
@@ -198,21 +254,21 @@ static void card(lv_obj_t *row, const launcher_guest_t *g, bool last, const char
     lv_obj_set_size(top, LV_PCT(100), LV_SIZE_CONTENT);
     char slot[16];
     slot_name(slot, sizeof(slot), g->ota_slot);
-    lv_obj_align(label(top, slot, &lv_font_montserrat_24, COL_DIM), LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_align(label(top, slot, M->small, COL_DIM), LV_ALIGN_LEFT_MID, 0, 0);
     if (last) {
         lv_obj_t *tag = plain_box(top, COL_STATE);
         lv_obj_set_size(tag, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(tag, 12, 0);
+        lv_obj_set_style_pad_hor(tag, M->tag_pad, 0);
         lv_obj_set_style_pad_ver(tag, 2, 0);
-        label(tag, "last booted", &lv_font_montserrat_24, COL_TEXT);
+        label(tag, "last booted", M->small, COL_TEXT);
         lv_obj_align(tag, LV_ALIGN_RIGHT_MID, 0, 0);
     }
 
-    lv_obj_t *name = label(c, g->present ? g->label : "empty", &lv_font_montserrat_48,
+    lv_obj_t *name = label(c, g->present ? g->label : "empty", M->big,
                            g->present ? COL_TEXT : COL_DIMMER);
     lv_obj_set_width(name, LV_PCT(100));
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_margin_top(name, 40, 0);
+    lv_obj_set_style_margin_top(name, M->name_gap, 0);
 
     char meta[192], size[24], total[24], date[16];
     mb(total, sizeof(total), g->slot_size);
@@ -227,36 +283,44 @@ static void card(lv_obj_t *row, const launcher_guest_t *g, bool last, const char
         snprintf(meta, sizeof(meta), "slot size %s", total);
     }
     if (g->present || size_only) {
-        lv_obj_t *m = label(c, meta, &lv_font_montserrat_24, COL_DIM);
+        lv_obj_t *m = label(c, meta, M->small, COL_DIM);
         lv_obj_set_width(m, LV_PCT(100));
-        lv_obj_set_style_margin_top(m, 16, 0);
+        lv_obj_set_style_margin_top(m, M->meta_gap, 0);
     }
 
     if (!bar_text) {
-        return; // not clickable
+        return c; // not clickable
     }
     lv_obj_t *spacer = plain_box(c, g->present ? COL_CARD : COL_EMPTY);
     lv_obj_set_width(spacer, 1);
     lv_obj_set_flex_grow(spacer, 1);
 
-    lv_obj_t *bar = button(c, bar_text, COL_ACTION, 0, 96, &lv_font_montserrat_48);
+    lv_obj_t *bar = button(c, bar_text, COL_ACTION, 0, M->bar_h, M->big);
     lv_obj_set_width(bar, LV_PCT(100));
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE); // the whole card is the target
 
     lv_obj_set_user_data(c, bar);
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, on_card, LV_EVENT_CLICKED, (void *)(intptr_t)g->ota_slot);
+    return c;
 }
 
 static lv_obj_t *card_row(void)
 {
     lv_obj_t *row = plain_box(lv_screen_active(), COL_BG);
-    lv_obj_set_size(row, LV_PCT(100), 440 + 48);
-    lv_obj_align(row, LV_ALIGN_TOP_LEFT, 0, HEADER_H);
-    lv_obj_set_style_pad_top(row, 48, 0);
-    lv_obj_set_style_pad_hor(row, 40, 0);
-    lv_obj_set_style_pad_column(row, 40, 0);
+    lv_obj_set_size(row, LV_PCT(100), M->card_h + M->row_top);
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, 0, M->header_h);
+    lv_obj_set_style_pad_top(row, M->row_top, 0);
+    lv_obj_set_style_pad_hor(row, M->row_pad, 0);
+    lv_obj_set_style_pad_column(row, M->row_gap, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    if (M->compact) { // swipe between cards, one per page; a swipe never counts as a tap
+        lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLL_ONE);
+        lv_obj_set_scroll_dir(row, LV_DIR_HOR);
+        lv_obj_set_scroll_snap_x(row, LV_SCROLL_SNAP_CENTER);
+        lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
+    }
     return row;
 }
 
@@ -264,19 +328,28 @@ int ui_run_menu(const launcher_guest_t *guests, int count, int selected, const c
 {
     board_display_lock(0);
     lv_obj_t *header = screen("Janus");
-    lv_obj_t *install = button(header, "Install from SD", COL_BUTTON, 260, 64, &lv_font_montserrat_24);
+    lv_obj_t *install = button(header, "Install from SD", COL_BUTTON, M->install_w, M->hdr_btn_h, M->small);
     lv_obj_align(install, LV_ALIGN_RIGHT_MID, 0, 0);
     tappable(install, UI_MENU_INSTALL);
-    lv_obj_align_to(label(header, board_name(), &lv_font_montserrat_24, COL_DIM), install, LV_ALIGN_OUT_LEFT_MID,
-                    -32, 0);
+    if (!M->compact) {
+        lv_obj_align_to(label(header, board_name(), M->small, COL_DIM), install, LV_ALIGN_OUT_LEFT_MID, -32, 0);
+    }
 
     lv_obj_t *row = card_row();
+    int last_index = -1;
     for (int i = 0; i < count; i++) {
         bool last = guests[i].present && guests[i].ota_slot == selected;
         card(row, &guests[i], last, guests[i].present ? "Boot" : NULL, false);
+        if (last) {
+            last_index = i;
+        }
     }
     if (count == 0) {
-        lv_obj_center(label(row, "No guest slots in the partition table", &lv_font_montserrat_24, COL_DIM));
+        lv_obj_center(label(row, "No guest slots in the partition table", M->small, COL_DIM));
+    }
+    if (M->compact && last_index > 0) { // open on the last booted slot
+        lv_obj_update_layout(row);
+        lv_obj_scroll_to_x(row, last_index * (M->w - 2 * M->row_pad + M->row_gap), LV_ANIM_OFF);
     }
     footer("RESET returns here", footer_text);
     board_display_unlock();
@@ -300,7 +373,8 @@ void ui_message(const char *title, const char *text, bool back)
         header_board(header);
     }
     lv_obj_t *col = center_column();
-    lv_obj_t *t = label(col, text, &lv_font_montserrat_24, COL_DIM);
+    lv_obj_t *t = label(col, text, M->small, COL_DIM);
+    lv_obj_set_width(t, LV_PCT(100)); // wrap on small screens
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     board_display_unlock();
     if (back) {
@@ -316,7 +390,9 @@ int ui_pick_slot(const launcher_guest_t *guests, int count)
     for (int i = 0; i < count; i++) {
         card(row, &guests[i], false, guests[i].present ? "Replace" : "Install", true);
     }
-    footer("Only app slots can be written. Bootloader, table and launcher are never touched.", NULL);
+    footer(M->compact ? "Only app slots are written." :
+                        "Only app slots can be written. Bootloader, table and launcher are never touched.",
+           NULL);
     board_display_unlock();
     return wait_tap();
 }
@@ -348,11 +424,11 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
     uint32_t bg = (ok || same) ? COL_CARD : COL_EMPTY;
 
     lv_obj_t *r = plain_box(list, bg);
-    lv_obj_set_size(r, LV_PCT(100), 88);
-    lv_obj_set_style_pad_hor(r, 28, 0);
-    lv_obj_set_style_pad_column(r, 24, 0);
+    lv_obj_set_size(r, LV_PCT(100), M->img_row_h);
+    lv_obj_set_style_pad_hor(r, M->img_pad, 0);
+    lv_obj_set_style_pad_column(r, M->img_gap, 0);
     lv_obj_set_style_border_side(r, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(r, 8, 0);
+    lv_obj_set_style_border_width(r, M->img_border, 0);
     lv_obj_set_style_border_color(r, lv_color_hex(ok ? COL_ACTION : (same ? COL_STATE : COL_EMPTY)), 0);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -365,13 +441,19 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
         snprintf(name, sizeof(name), "%.*s", (int)(strlen(m->file) > 4 ? strlen(m->file) - 4 : strlen(m->file)),
                  m->file);
     }
-    lv_obj_t *n = label(r, name, &lv_font_montserrat_24, (ok || same) ? COL_TEXT : COL_DIMMER);
-    lv_obj_set_width(n, 340);
+    lv_obj_t *n = label(r, name, M->small, (ok || same) ? COL_TEXT : COL_DIMMER);
+    if (M->compact) {
+        lv_obj_set_flex_grow(n, 1); // no meta column: name takes the room
+    } else {
+        lv_obj_set_width(n, M->img_col_w);
+    }
     lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
 
     // Two lines: version . build date / IDF . size (never wraps).
     char meta[128], date[16], size[24];
-    if (m->label[0]) {
+    if (M->compact) {
+        meta[0] = '\0';
+    } else if (m->label[0]) {
         iso_date(date, sizeof(date), m->date);
         mb(size, sizeof(size), m->image_len);
         snprintf(meta, sizeof(meta), "%s  -  %s\nIDF %s  -  %s", m->version, date, m->idf_ver, size);
@@ -380,9 +462,11 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
     } else {
         meta[0] = '\0';
     }
-    lv_obj_t *mt = label(r, meta, &lv_font_montserrat_24, COL_DIM);
-    lv_obj_set_flex_grow(mt, 1);
-    lv_label_set_long_mode(mt, LV_LABEL_LONG_MODE_DOTS);
+    if (meta[0] || !M->compact) {
+        lv_obj_t *mt = label(r, meta, M->small, COL_DIM);
+        lv_obj_set_flex_grow(mt, 1);
+        lv_label_set_long_mode(mt, LV_LABEL_LONG_MODE_DOTS);
+    }
 
     // Right: file name hint, or the reason it can't be picked.
     char right[96];
@@ -391,8 +475,8 @@ static void image_row(lv_obj_t *list, int index, const launcher_image_t *m, cons
     } else {
         snprintf(right, sizeof(right), "%s%s", m->file, m->merged ? "\n(app from merged image)" : "");
     }
-    lv_obj_t *rt = label(r, right, &lv_font_montserrat_24, why ? COL_STATE : COL_FOOTER);
-    lv_obj_set_width(rt, 340);
+    lv_obj_t *rt = label(r, right, M->small, why ? COL_STATE : COL_FOOTER);
+    lv_obj_set_width(rt, M->img_col_w);
     lv_label_set_long_mode(rt, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(rt, LV_TEXT_ALIGN_RIGHT, 0);
 
@@ -418,18 +502,18 @@ int ui_pick_image(const launcher_guest_t *slot, const launcher_image_t *imgs, co
     } else {
         snprintf(sub, sizeof(sub), "Slot %u is empty  -  slot %s", slot->ota_slot, total);
     }
-    lv_obj_t *s = label(lv_screen_active(), sub, &lv_font_montserrat_24, COL_DIM);
-    lv_obj_set_width(s, 1200);
+    lv_obj_t *s = label(lv_screen_active(), sub, M->small, COL_DIM);
+    lv_obj_set_width(s, M->w - 2 * M->pad);
     lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_align(s, LV_ALIGN_TOP_LEFT, 40, HEADER_H + 24);
+    lv_obj_align(s, LV_ALIGN_TOP_LEFT, M->pad, M->header_h + M->vgap);
 
-    // Scrolling list (6 rows visible).
+    // Scrolling list (6 rows visible on the large layout).
     lv_obj_t *list = plain_box(lv_screen_active(), COL_BG);
-    int top = HEADER_H + 24 + 32 + 24;
-    lv_obj_set_size(list, 1200, 720 - top - FOOTER_H);
-    lv_obj_align(list, LV_ALIGN_TOP_LEFT, 40, top);
+    int top = M->header_h + M->vgap + M->line_h + M->vgap;
+    lv_obj_set_size(list, M->w - 2 * M->pad, M->h - top - M->footer_h);
+    lv_obj_align(list, LV_ALIGN_TOP_LEFT, M->pad, top);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, 12, 0);
+    lv_obj_set_style_pad_row(list, M->list_gap, 0);
     lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     for (int i = 0; i < n; i++) {
@@ -446,20 +530,20 @@ int ui_pick_image(const launcher_guest_t *slot, const launcher_image_t *imgs, co
 static void swap_box(lv_obj_t *parent, const char *top, const char *name, const char *meta, bool old)
 {
     lv_obj_t *b = plain_box(parent, COL_CARD);
-    lv_obj_set_size(b, 440, 200);
-    lv_obj_set_style_pad_all(b, 28, 0);
+    lv_obj_set_size(b, M->swap_w, M->swap_h);
+    lv_obj_set_style_pad_all(b, M->swap_pad, 0);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(b, 10, 0);
-    lv_obj_t *t = label(b, top, &lv_font_montserrat_24, COL_DIM);
+    lv_obj_set_style_pad_row(b, M->compact ? 2 : 10, 0);
+    lv_obj_t *t = label(b, top, M->small, COL_DIM);
     lv_obj_set_width(t, LV_PCT(100));
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_t *n = label(b, name, &lv_font_montserrat_48, old ? COL_DIM : COL_TEXT);
+    lv_obj_t *n = label(b, name, M->big, old ? COL_DIM : COL_TEXT);
     lv_obj_set_width(n, LV_PCT(100));
     lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
     if (old) {
         lv_obj_set_style_text_decor(n, LV_TEXT_DECOR_STRIKETHROUGH, 0);
     }
-    lv_obj_t *m = label(b, meta, &lv_font_montserrat_24, COL_DIM);
+    lv_obj_t *m = label(b, meta, M->small, COL_DIM);
     lv_obj_set_width(m, LV_PCT(100));
     lv_label_set_long_mode(m, LV_LABEL_LONG_MODE_DOTS);
 }
@@ -477,7 +561,7 @@ bool ui_confirm(const launcher_guest_t *slot, const launcher_image_t *img)
     lv_obj_set_size(swap, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(swap, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(swap, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(swap, 48, 0);
+    lv_obj_set_style_pad_column(swap, M->swap_gap, 0);
 
     snprintf(top, sizeof(top), "Slot %u now", slot->ota_slot);
     if (slot->present) {
@@ -489,20 +573,22 @@ bool ui_confirm(const launcher_guest_t *slot, const launcher_image_t *img)
         swap_box(swap, top, "empty", "", true);
         snprintf(warn, sizeof(warn), "Settings (NVS) are kept.");
     }
-    label(swap, LV_SYMBOL_RIGHT, &lv_font_montserrat_48, COL_ACTION);
+    label(swap, LV_SYMBOL_RIGHT, M->big, COL_ACTION);
     iso_date(date, sizeof(date), img->date);
     mb(size, sizeof(size), img->image_len);
     snprintf(meta, sizeof(meta), "%s  -  %s  -  %s", img->version, date, size);
     swap_box(swap, img->file, img->label, meta, false);
 
-    label(col, warn, &lv_font_montserrat_24, COL_DIM);
+    lv_obj_t *w = label(col, warn, M->small, COL_DIM);
+    lv_obj_set_width(w, LV_PCT(100)); // wrap on small screens
+    lv_obj_set_style_text_align(w, LV_TEXT_ALIGN_CENTER, 0);
 
     lv_obj_t *buttons = plain_box(col, COL_BG);
     lv_obj_set_size(buttons, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(buttons, 40, 0);
-    tappable(button(buttons, "Cancel", COL_BUTTON, 360, 96, &lv_font_montserrat_48), 0);
-    tappable(button(buttons, "Install", COL_ACTION, 360, 96, &lv_font_montserrat_48), 1);
+    lv_obj_set_style_pad_column(buttons, M->btn_gap, 0);
+    tappable(button(buttons, "Cancel", COL_BUTTON, M->btn_w, M->bar_h, M->big), 0);
+    tappable(button(buttons, "Install", COL_ACTION, M->btn_w, M->bar_h, M->big), 1);
     board_display_unlock();
     return wait_tap() == 1;
 }
@@ -519,16 +605,16 @@ void ui_progress(const launcher_guest_t *slot, const launcher_image_t *img)
     board_display_lock(0);
     header_board(screen(title));
     lv_obj_t *col = center_column();
-    lv_obj_t *n = label(col, name, &lv_font_montserrat_48, COL_TEXT);
-    lv_obj_set_width(n, 1200);
+    lv_obj_t *n = label(col, name, M->big, COL_TEXT);
+    lv_obj_set_width(n, M->w - 2 * M->pad);
     lv_label_set_long_mode(n, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *bar = plain_box(col, COL_CARD);
-    lv_obj_set_size(bar, 900, 40);
+    lv_obj_set_size(bar, M->prog_w, M->prog_h);
     s_bar_fill = plain_box(bar, COL_ACTION);
     lv_obj_set_size(s_bar_fill, 0, LV_PCT(100));
-    s_bar_text = label(col, "Checking the image...", &lv_font_montserrat_24, COL_TEXT);
-    label(col, "Don't remove the card or power off.", &lv_font_montserrat_24, COL_DIM);
+    s_bar_text = label(col, "Checking the image...", M->small, COL_TEXT);
+    label(col, "Don't remove the card or power off.", M->small, COL_DIM);
     s_last_done = 0;
     board_display_unlock();
 }
@@ -548,7 +634,7 @@ void ui_progress_set(uint32_t done, uint32_t total)
         snprintf(text, sizeof(text), "Writing %s of %s", d, t);
     }
     board_display_lock(0);
-    lv_obj_set_width(s_bar_fill, total ? (int32_t)((uint64_t)900 * done / total) : 0);
+    lv_obj_set_width(s_bar_fill, total ? (int32_t)((uint64_t)M->prog_w * done / total) : 0);
     lv_label_set_text(s_bar_text, text);
     board_display_unlock();
 }
@@ -573,11 +659,12 @@ void ui_result(bool ok, const launcher_guest_t *slot, const launcher_image_t *im
     header_board(screen(ok ? "Installed" : "Install failed"));
     s_bar_fill = NULL;
     lv_obj_t *col = center_column();
-    lv_obj_t *b = label(col, big, &lv_font_montserrat_48, ok ? COL_ACTION : COL_STATE);
-    lv_obj_set_width(b, 1200);
+    lv_obj_t *b = label(col, big, M->big, ok ? COL_ACTION : COL_STATE);
+    lv_obj_set_width(b, M->w - 2 * M->pad);
     lv_label_set_long_mode(b, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_t *t = label(col, text, &lv_font_montserrat_24, COL_DIM);
+    lv_obj_t *t = label(col, text, M->small, COL_DIM);
+    lv_obj_set_width(t, LV_PCT(100)); // wrap on small screens
     lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     board_display_unlock();
 

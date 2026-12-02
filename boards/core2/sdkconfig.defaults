@@ -17,7 +17,9 @@ CONFIG_LV_BUILD_EXAMPLES=n
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_24=y
+# 48 is unused on the compact layout, but ui.c references it for the large one.
 CONFIG_LV_FONT_MONTSERRAT_48=y
 
 # SD card (Install from SD): never format a card that fails to mount.
