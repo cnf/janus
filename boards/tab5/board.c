@@ -26,6 +26,23 @@ esp_err_t board_init(void)
     return bsp_display_backlight_on();
 }
 
+esp_err_t board_sd_mount(const char **mount_point)
+{
+    esp_err_t err = bsp_sdcard_mount(); // never formats: CONFIG_BSP_SD_FORMAT_ON_MOUNT_FAIL is off
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "SD mount failed: %s", esp_err_to_name(err));
+        bsp_sdcard_unmount(); // release the LDO / host on a half-done mount
+        return err;
+    }
+    *mount_point = BSP_SD_MOUNT_POINT;
+    return ESP_OK;
+}
+
+void board_sd_unmount(void)
+{
+    bsp_sdcard_unmount();
+}
+
 lv_display_t *board_display(void)
 {
     return s_disp;

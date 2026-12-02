@@ -23,6 +23,11 @@ esp_err_t board_init(void);
 // The LVGL display, valid after board_init().
 lv_display_t *board_display(void);
 
+// SD card, mounted only on request (never on a normal boot). Read-only use by the launcher.
+// On success *mount_point is the VFS path of the card root.
+esp_err_t board_sd_mount(const char **mount_point);
+void board_sd_unmount(void);
+
 // LVGL is not thread safe: wrap every lv_* call. timeout_ms 0 = wait forever.
 bool board_display_lock(uint32_t timeout_ms);
 void board_display_unlock(void);

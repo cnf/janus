@@ -1,0 +1,257 @@
+<!doctype html>
+<!-- Janus phase 4 mockup: install an app image from the SD card into an ota slot (Tab5, 1280x720
+     landscape). Static; not the implementation. Same style as menu.html. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Janus SD install mockup</title>
+<style>
+  body { margin: 0; background: #222; font-family: "Montserrat", sans-serif; display: flex;
+         flex-direction: column; align-items: center; gap: 24px; padding: 24px; color: #ddd; }
+  h2 { width: 1280px; margin: 24px 0 0; font-size: 20px; color: #aaa; }
+  .screen { width: 1280px; height: 720px; background: #101418; position: relative; overflow: hidden;
+            box-shadow: 0 0 0 12px #000; }
+  .header { height: 88px; display: flex; align-items: center; justify-content: space-between;
+            padding: 0 40px; background: #1a2028; }
+  .title { font-size: 40px; font-weight: 700; color: #fff; }
+  .board { font-size: 22px; color: #8a97a6; }
+  .back { font-size: 28px; color: #fff; background: #2a333e; padding: 12px 28px; }
+  .cards { display: flex; gap: 40px; padding: 48px 40px 0; }
+  .card { flex: 1; height: 440px; background: #1e2630; border: 4px solid #1e2630; padding: 36px;
+          box-sizing: border-box; display: flex; flex-direction: column; }
+  .card.last { border-color: #ff6700; }
+  .card.empty { background: #151a20; border-color: #151a20; }
+  .card.install { background: #151a20; border: 4px dashed #2f3a46; }
+  .slot { font-size: 22px; color: #8a97a6; display: flex; justify-content: space-between; }
+  .tag { background: #ff6700; color: #fff; padding: 2px 12px; font-size: 20px; }
+  .name { font-size: 56px; font-weight: 700; color: #fff; margin-top: 40px; }
+  .empty .name, .install .name { color: #56616e; }
+  .install .name { color: #8a97a6; font-size: 44px; }
+  .meta { font-size: 24px; color: #8a97a6; margin-top: 16px; line-height: 1.5; }
+  .bar { margin-top: auto; height: 96px; background: #0098ff; color: #fff; font-size: 32px;
+         font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .bar.quiet { background: #2a333e; }
+  .footer { position: absolute; bottom: 0; left: 0; right: 0; height: 64px; display: flex;
+            align-items: center; justify-content: space-between; padding: 0 40px; font-size: 20px;
+            color: #6b7785; }
+  /* image list */
+  .list { padding: 24px 40px 0; display: flex; flex-direction: column; gap: 12px; }
+  .row { height: 88px; background: #1e2630; display: flex; align-items: center; padding: 0 28px;
+         gap: 24px; border-left: 8px solid #0098ff; }
+  .row.bad { background: #151a20; border-left-color: #151a20; }
+  .row.same { border-left-color: #ff6700; }
+  .rname { font-size: 30px; font-weight: 700; color: #fff; width: 380px; }
+  .bad .rname { color: #56616e; }
+  .rmeta { font-size: 22px; color: #8a97a6; flex: 1; line-height: 1.35; }
+  .rfile { font-size: 20px; color: #6b7785; width: 300px; text-align: right; }
+  .why { font-size: 22px; color: #ff6700; width: 300px; text-align: right; }
+  .sub { padding: 24px 40px 0; font-size: 24px; color: #8a97a6; }
+  .sub b { color: #fff; }
+  /* confirm / progress */
+  .center { position: absolute; top: 88px; bottom: 64px; left: 0; right: 0; display: flex;
+            flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
+  .swap { display: flex; align-items: center; gap: 48px; }
+  .box { width: 420px; height: 200px; background: #1e2630; padding: 28px; box-sizing: border-box; }
+  .box .slot { margin-bottom: 16px; }
+  .box .bn { font-size: 40px; font-weight: 700; color: #fff; }
+  .box .bm { font-size: 22px; color: #8a97a6; margin-top: 10px; }
+  .box.old .bn { color: #8a97a6; text-decoration: line-through; }
+  .arrow { font-size: 64px; color: #0098ff; }
+  .buttons { display: flex; gap: 40px; }
+  .btn { width: 360px; height: 96px; display: flex; align-items: center; justify-content: center;
+         font-size: 32px; font-weight: 700; color: #fff; background: #2a333e; }
+  .btn.go { background: #0098ff; }
+  .warn { font-size: 24px; color: #8a97a6; }
+  .progress { width: 900px; height: 40px; background: #1e2630; }
+  .progress div { height: 100%; width: 62%; background: #0098ff; }
+  .pct { font-size: 28px; color: #fff; }
+  .big { font-size: 48px; font-weight: 700; color: #fff; }
+  .ok { color: #0098ff; }
+  .fail { color: #ff6700; }
+  .notes { width: 1280px; font-size: 15px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<h2>1. Boot menu: "Install from SD" button in the header (the SD card is not touched until tapped)</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Janus</div>
+    <div style="display:flex; align-items:center; gap:32px;">
+      <div class="board">M5Stack Tab5</div>
+      <div class="back">Install from SD</div>
+    </div>
+  </div>
+  <div class="cards">
+    <div class="card last">
+      <div class="slot"><span>Slot 0</span><span class="tag">last booted</span></div>
+      <div class="name">BallisticRemote</div>
+      <div class="meta">9a5744b &middot; IDF v6.1<br>1.6 MB of 6 MB</div>
+      <div class="bar">Boot</div>
+    </div>
+    <div class="card">
+      <div class="slot"><span>Slot 1</span><span></span></div>
+      <div class="name">orcsdr_tab5</div>
+      <div class="meta">v0.6.0 &middot; IDF v5.5.4<br>5.3 MB of 6 MB</div>
+      <div class="bar">Boot</div>
+    </div>
+  </div>
+  <div class="footer">
+    <span>RESET returns here</span>
+    <span>Janus db13fc1</span>
+  </div>
+</div>
+
+<h2>2. Pick the slot to write</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Install: pick a slot</div>
+    <div class="back">Back</div>
+  </div>
+  <div class="cards">
+    <div class="card">
+      <div class="slot"><span>Slot 0</span><span></span></div>
+      <div class="name">BallisticRemote</div>
+      <div class="meta">9a5744b &middot; IDF v6.1 &middot; built 2026-12-01<br>slot size 6 MB</div>
+      <div class="bar">Replace</div>
+    </div>
+    <div class="card">
+      <div class="slot"><span>Slot 1</span><span></span></div>
+      <div class="name">orcsdr_tab5</div>
+      <div class="meta">v0.6.0 &middot; IDF v5.5.4 &middot; built 2026-11-11<br>slot size 6 MB</div>
+      <div class="bar">Replace</div>
+    </div>
+  </div>
+  <div class="footer">
+    <span>Only app slots can be written. Bootloader, table and launcher are never touched.</span>
+    <span></span>
+  </div>
+</div>
+
+<h2>3. Pick the image (from /janus/ on the card)</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Install into Slot 0</div>
+    <div class="back">Back</div>
+  </div>
+  <div class="sub">Now in Slot 0: <b>BallisticRemote 9a5744b</b> &middot; built 2026-12-01 &middot; slot 6 MB</div>
+  <div class="list">
+    <div class="row same">
+      <div class="rname">BallisticRemote</div>
+      <div class="rmeta">9a5744b &middot; 2026-12-01<br>IDF v6.1 &middot; 1.6 MB</div>
+      <div class="why">already installed</div>
+    </div>
+    <div class="row">
+      <div class="rname">BallisticRemote</div>
+      <div class="rmeta">b81c02e &middot; 2026-12-02<br>IDF v6.1 &middot; 1.7 MB</div>
+      <div class="rfile">remote-dev.bin</div>
+    </div>
+    <div class="row">
+      <div class="rname">JanusTest</div>
+      <div class="rmeta">11af8cf &middot; 2026-12-01<br>IDF v6.1 &middot; 0.2 MB</div>
+      <div class="rfile">test_guest.bin</div>
+    </div>
+    <div class="row">
+      <div class="rname">orcsdr_tab5</div>
+      <div class="rmeta">v0.5.0-beta.1 &middot; 2026-10-26<br>IDF v5.5.4 &middot; 5.1 MB</div>
+      <div class="rfile">OrcSDR-Tab5-v0.5.0-beta.1.bin<br>(app from merged image)</div>
+    </div>
+    <div class="row bad">
+      <div class="rname">tasmota32</div>
+      <div class="rmeta">ESP32 &middot; 1.9 MB</div>
+      <div class="why">built for ESP32</div>
+    </div>
+  </div>
+  <div class="footer">
+    <span>5 images in /janus/</span>
+    <span></span>
+  </div>
+</div>
+
+<h2>4. Confirm</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Install into Slot 0</div>
+    <div class="board">M5Stack Tab5</div>
+  </div>
+  <div class="center">
+    <div class="swap">
+      <div class="box old">
+        <div class="slot"><span>Slot 0 now</span><span></span></div>
+        <div class="bn">BallisticRemote</div>
+        <div class="bm">9a5744b &middot; IDF v6.1</div>
+      </div>
+      <div class="arrow">&rarr;</div>
+      <div class="box">
+        <div class="slot"><span>remote-dev.bin</span><span></span></div>
+        <div class="bn">BallisticRemote</div>
+        <div class="bm">b81c02e &middot; IDF v6.1 &middot; 1.7 MB</div>
+      </div>
+    </div>
+    <div class="warn">The current app in Slot 0 is erased. Settings (NVS) are kept.</div>
+    <div class="buttons">
+      <div class="btn">Cancel</div>
+      <div class="btn go">Install</div>
+    </div>
+  </div>
+</div>
+
+<h2>5. Writing (no touch input; Back hidden)</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Installing into Slot 0</div>
+    <div class="board">M5Stack Tab5</div>
+  </div>
+  <div class="center">
+    <div class="big">BallisticRemote b81c02e</div>
+    <div class="progress"><div></div></div>
+    <div class="pct">Writing 1.1 of 1.7 MB</div>
+    <div class="warn">Don't remove the card or power off.</div>
+  </div>
+</div>
+
+<h2>6a. Done</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Installed</div>
+    <div class="board">M5Stack Tab5</div>
+  </div>
+  <div class="center">
+    <div class="big ok">BallisticRemote b81c02e is in Slot 0</div>
+    <div class="warn">Verified (SHA-256 matches). Press RESET to return to the menu.</div>
+  </div>
+</div>
+
+<h2>6b. Failed</h2>
+<div class="screen">
+  <div class="header">
+    <div class="title">Install failed</div>
+    <div class="board">M5Stack Tab5</div>
+  </div>
+  <div class="center">
+    <div class="big fail">Slot 0 is now empty</div>
+    <div class="warn">Read error at 0.9 MB (card removed?). Press RESET; the menu shows Slot 0 as empty.</div>
+  </div>
+</div>
+
+<div class="notes">
+  <b>Notes</b><br>
+  - "Install from SD" is a header button. The SD card is not mounted until it is tapped, so a normal boot never touches
+    the card (no SD hand-off to worry about before a guest soft-reset).<br>
+  - UI says "Slot 0", "Slot 1", ... everywhere; ota_N names stay internal (logs, code).<br>
+  - Image info (name, version, IDF, build date, chip, size) comes from the image itself (esp_app_desc + image header),
+    not the filename. Filename shown as a hint (two builds of the same app).<br>
+  - Merged/full images (esptool merge-bin, e.g. OrcSDR-Tab5-*.bin) are accepted: the launcher reads the partition
+    table inside the file (0x8000), takes the first app partition, and installs only that app image. Bootloader,
+    table and data partitions in the file are ignored. Row shows "(app from merged image)".<br>
+  - Greyed rows can't be picked; the reason is shown: not an app image (data files, merged image without an app
+    partition), wrong chip, too big for the slot. Orange edge = byte-identical to what's in the slot (SHA-256 from the image).<br>
+  - Install = erase slot -> write -> read back + verify. Erasing happens only after every check passed. The image's
+    first 4 KB (header) is written LAST, so an interrupted write leaves an erased header -> the menu shows the slot
+    empty (the scan reads only the header) and the bootloader never boots it.<br>
+  - After install: no automatic reboot; owner presses RESET (also hands the SD card over cleanly).<br>
+  - Scrolling list if more images than fit (6 rows visible). Colours as menu.html: #0098ff action, #ff6700 state.<br>
+  - Not in v1: deleting images, writing data partitions, installing the launcher/bootloader.
+</div>
+</body>
+</html>

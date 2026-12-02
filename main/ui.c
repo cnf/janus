@@ -78,7 +78,7 @@ static void card(lv_obj_t *row, const launcher_guest_t *g, bool last)
     lv_obj_t *top = plain_box(c, g->present ? COL_CARD : COL_EMPTY);
     lv_obj_set_size(top, LV_PCT(100), LV_SIZE_CONTENT);
     char slot[16];
-    snprintf(slot, sizeof(slot), "ota_%u", g->ota_slot);
+    snprintf(slot, sizeof(slot), "Slot %u", g->ota_slot);
     lv_obj_align(label(top, slot, &lv_font_montserrat_24, COL_DIM), LV_ALIGN_LEFT_MID, 0, 0);
     if (last) {
         lv_obj_t *tag = plain_box(top, COL_STATE);
