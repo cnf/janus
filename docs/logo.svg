@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- Janus: a doorway split in two, one half per direction. Colours as the UI: #0098ff action, #ff6700 state. -->
+  <rect width="120" height="120" rx="24" fill="#101418"/>
+  <path d="M56 18.2 A40 40 0 0 0 20 58 L20 100 L40 100 L40 62 A20 20 0 0 1 56 42.4 Z" fill="#0098ff"/>
+  <path d="M64 18.2 A40 40 0 0 1 100 58 L100 100 L80 100 L80 62 A20 20 0 0 0 64 42.4 Z" fill="#ff6700"/>
+</svg>

@@ -60,7 +60,7 @@ esp_err_t board_init(void)
         ESP_LOGE(TAG, "display start failed");
         return ESP_FAIL;
     }
-    // Panel is 720x1280 portrait; the launcher is landscape (same as the admin panel).
+    // Panel is 720x1280 portrait; the launcher is landscape.
     if (board_display_lock(0)) {
         bsp_display_rotate(s_disp, LV_DISPLAY_ROTATION_90);
         board_display_unlock();
