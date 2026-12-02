@@ -1,0 +1,1 @@
+# Core2 (boards/core2/sdkconfig.defaults): nothing beyond the shared defaults; UART0 console.
