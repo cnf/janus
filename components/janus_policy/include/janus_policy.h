@@ -6,9 +6,9 @@
 // Lives at the start of the data partition with subtype JANUS_POLICY_SUBTYPE (label janus_boot).
 // Erased flash (all 0xFF) or a bad magic/CRC means "no selection": the launcher boots.
 //
-// Bootloader rule: on a guest software reset (esp_restart, panic) or deep-sleep wake the record's
-// slot boots, if it holds a valid image. Every other reset (RESET button, power, watchdog,
-// USB/JTAG) ignores the record and the launcher boots.
+// Bootloader rule: on a guest software reset (esp_restart, panic, RTC-WDT restart 0x09) or deep-sleep
+// wake the record's slot boots, if it holds a valid image. Every other reset (RESET button, power,
+// other watchdogs, USB/JTAG) ignores the record and the launcher boots.
 
 #include <stdint.h>
 

@@ -3,7 +3,8 @@
  *
  * Based on ESP-IDF's stock bootloader_start.c and examples/custom_bootloader/bootloader_multiboot.
  * Picks the image by reset reason + the janus_boot record (janus_policy.h), never by otadata:
- *   - guest software reset (esp_restart / panic) or deep-sleep wake -> the ota slot in janus_boot
+ *   - guest software reset (esp_restart / panic / RTC-WDT restart) or deep-sleep wake
+ *     -> the ota slot in janus_boot
  *   - every other reset (RESET button, power, watchdog, USB/JTAG) -> factory (the Janus launcher)
  *   - anything missing or invalid     -> factory
  * The bootloader never writes flash.
@@ -51,11 +52,16 @@ void __attribute__((noreturn)) call_start_cpu0(void)
 // even a battery pull all report HP_SYS_HP_WDT_RESET (0x07), and a host flash/monitor reports
 // USB_UART (0x17) -> watchdog resets can't be told apart from a physical reset, so they go to
 // the launcher too (a hung guest lands in the launcher; safe failure).
+// Exception: CORE_RWDT (0x09). OrcSDR restarts itself through the RTC watchdog (its issue #127, SD
+// wedge after esp_restart) - also once right after we boot it with a software reset. Measured on the
+// Tab5: that reports 0x09, the RESET button never does. Cost: a guest that hangs before the
+// bootloader's RTC watchdog is disabled reboots into itself until RESET.
 static bool reset_keeps_guest(soc_reset_reason_t reason)
 {
     switch (reason) {
     case RESET_REASON_CORE_SW:          // esp_restart()
     case RESET_REASON_CPU_SW:           // panic reboot
+    case RESET_REASON_CORE_RWDT:        // guest-triggered RTC watchdog reset (OrcSDR clean restart)
     case RESET_REASON_CORE_DEEP_SLEEP:  // wake from deep sleep
         return true;
     default:
